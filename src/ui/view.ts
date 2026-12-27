@@ -1,5 +1,6 @@
 import { Component, ItemView, Notice, setIcon, WorkspaceLeaf } from 'obsidian';
 import type { BookmarkController } from '../services/controller';
+import { rememberManualPaths } from '../services/reordering';
 import { FolderNotes } from '../services/folder-notes';
 import { buildTree, filterTree, TreeNode } from '../model/tree';
 import { FolderModal } from './folder-modal';
@@ -13,6 +14,7 @@ export class AdvancedBookmarksView extends ItemView {
 	private treeEl!: HTMLElement;
 	private statusEl!: HTMLElement;
 	private query = '';
+	private pendingFocus: string | null = null;
 	private filteredCollapsed = new Set<string>();
 	private renderScope: Component | null = null;
 	private limits = new Map<string, number>();
@@ -26,7 +28,7 @@ export class AdvancedBookmarksView extends ItemView {
 	constructor(leaf: WorkspaceLeaf, private controller: BookmarkController) {
 		super(leaf);
 		this.folderNotes = new FolderNotes(controller);
-		this.drag = new TreeDrag(controller, () => this.tree, () => Boolean(this.query.trim()), () => this.render());
+		this.drag = new TreeDrag(controller, () => this.tree, () => Boolean(this.query), () => this.render());
 	}
 	getViewType(): string { return VIEW_TYPE; }
 	getDisplayText(): string { return 'Advanced bookmarks'; }
@@ -57,20 +59,21 @@ export class AdvancedBookmarksView extends ItemView {
 		this.iconButton(toolbar, 'search', 'Filter bookmarks', viewScope, () => {
 			searchContainer.hidden = !searchContainer.hidden;
 			if (!searchContainer.hidden) search.focus();
-			else { search.value = ''; this.query = ''; this.filteredCollapsed.clear(); this.render(); }
+			else { search.value = ''; this.query = ''; this.filteredCollapsed.clear(); this.render(false); }
 		});
-		viewScope.registerDomEvent(search, 'input', () => { this.query = search.value; this.filteredCollapsed.clear(); this.render(); });
+		viewScope.registerDomEvent(search, 'input', () => { this.query = search.value.trim(); this.filteredCollapsed.clear(); this.render(false); });
 		this.statusEl = this.contentEl.createDiv({ cls: 'ab-status', attr: { role: 'status' } });
 		this.treeEl = this.contentEl.createDiv({ cls: 'ab-tree', attr: { 'aria-label': 'Bookmarks' } });
 		viewScope.register(this.controller.subscribe(() => this.render()));
-		viewScope.registerEvent(this.app.workspace.on('file-open', () => this.render()));
+		viewScope.registerEvent(this.app.workspace.on('file-open', () => this.render(false)));
+		viewScope.registerDomEvent(this.contentEl.doc, 'focusin', () => { this.pendingFocus = null; });
 		this.render();
 		return this.controller.core.refresh();
 	}
 
 	onClose(): Promise<void> {
 		if (this.viewScope) this.removeChild(this.viewScope);
-		this.viewScope = null;
+		this.viewScope = null; this.pendingFocus = null; this.query = ''; this.filteredCollapsed.clear();
 		if (this.renderScope) this.removeChild(this.renderScope);
 		this.renderScope = null;
 		this.contentEl.empty();
@@ -78,20 +81,25 @@ export class AdvancedBookmarksView extends ItemView {
 		return Promise.resolve();
 	}
 
-	private render(): void {
+	private render(rebuild = true): void {
 		// Obsidian can open a view before attaching its content to the workspace.
 		if (!this.viewScope || !this.treeEl || this.drag.active) return;
 		const focused = this.contentEl.doc.activeElement;
-		const focusId = focused?.getAttribute('data-focus');
+		const focusId = focused && this.treeEl.contains(focused) ? focused.getAttribute('data-focus')
+			: focused === this.contentEl.doc.body ? this.pendingFocus : null;
 		const scroll = this.treeEl.scrollTop;
 		if (this.renderScope) this.removeChild(this.renderScope);
 		this.renderScope = this.addChild(new Component());
 		this.treeEl.empty();
 		this.statusEl.setText(this.controller.core.status);
 		const { data, core, notes } = this.controller;
-		const needsNotes = data.folders.some((folder) => folder.kind === 'dynamic') || this.hasVaultFolder(core.items);
-		this.tree = buildTree(core.items, data.folders, needsNotes ? notes.get() : [], data.folderNotes,
-			this.controller.bases.results(data.folders), data.itemOrder);
+		if (rebuild) {
+			const needsNotes = data.folders.some((folder) => folder.kind === 'dynamic') || this.hasVaultFolder(core.items);
+			const bases = this.controller.bases.results(data.folders);
+			this.tree = buildTree(core.items, data.folders, needsNotes ? notes.get() : [], data.folderNotes, bases, data.itemOrder);
+			this.pendingFocus = [...bases.values()].some((base) => base.status === 'loading') ? focusId : null;
+			void rememberManualPaths(this.controller, this.tree);
+		}
 		const tree = filterTree(this.tree, this.query);
 		const ids = collapsibleIds(tree);
 		const state = this.query ? this.filteredCollapsed : new Set(data.collapsed);
@@ -114,10 +122,9 @@ export class AdvancedBookmarksView extends ItemView {
 		const tree = filterTree(this.tree, this.query);
 		if (!collapsibleIds(tree).length) return;
 		if (this.query) {
-			this.filteredCollapsed = new Set(setCollapsedIds(tree, this.filteredCollapsed, collapsed)); this.render();
+			this.filteredCollapsed = new Set(setCollapsedIds(tree, this.filteredCollapsed, collapsed)); this.render(false);
 		} else {
-			this.controller.data.collapsed = setCollapsedIds(tree, this.controller.data.collapsed, collapsed);
-			this.render(); await this.controller.save();
+			await this.controller.storage.update((data) => { data.collapsed = setCollapsedIds(tree, data.collapsed, collapsed); });
 		}
 	}
 
@@ -134,7 +141,9 @@ export class AdvancedBookmarksView extends ItemView {
 				setIcon(row.createSpan({ cls: 'tree-item-icon' }), this.nodeIcon(node));
 			}
 			row.createDiv({ cls: 'tree-item-inner', text: node.name });
-			row.title = node.type === 'note' ? node.path : node.type === 'folder' && node.orphan
+			row.title = node.type === 'note' ? node.path
+				: node.type === 'core' && node.bookmark.type === 'file' ? node.bookmark.path + node.bookmark.subpath
+				: node.type === 'folder' && node.orphan
 				? 'Parent bookmark group is missing. Edit this folder to select a new parent.' : node.name;
 			if (node.type === 'folder' && node.folder.kind === 'dynamic' && this.controller.data.settings.showCounts) {
 				row.createDiv({ cls: 'tree-item-flair-outer' }).createSpan({ cls: 'tree-item-flair', text: String(node.count) });
@@ -145,11 +154,12 @@ export class AdvancedBookmarksView extends ItemView {
 				if (group) {
 					if (this.query) {
 						if (collapsed) this.filteredCollapsed.delete(node.id); else this.filteredCollapsed.add(node.id);
-						this.render();
+						this.render(false);
 					} else {
-						if (collapsed) this.controller.data.collapsed = this.controller.data.collapsed.filter((id) => id !== node.id);
-						else this.controller.data.collapsed.push(node.id);
-						this.render(); void this.controller.save();
+						void this.controller.storage.update((data) => {
+							if (data.collapsed.includes(node.id)) data.collapsed = data.collapsed.filter((id) => id !== node.id);
+							else data.collapsed.push(node.id);
+						});
 					}
 				} else void this.openNode(node, newTab);
 			};
@@ -172,7 +182,7 @@ export class AdvancedBookmarksView extends ItemView {
 				this.renderNodes(node.children.slice(0, limit), children, scope, node);
 				if (node.children.length > limit) {
 					const more = children.createEl('button', { cls: 'ab-load-more', text: `Show more (${node.children.length - limit} remaining)` });
-					scope.registerDomEvent(more, 'click', () => { this.limits.set(node.id, limit + 100); this.render(); });
+					scope.registerDomEvent(more, 'click', () => { this.limits.set(node.id, limit + 100); this.render(false); });
 				}
 				if (node.type === 'folder' && node.message) children.createDiv({ cls: 'ab-empty', text: node.message, attr: { role: 'status' } });
 				else if (!node.children.length) children.createDiv({ cls: 'ab-empty', text: node.type === 'folder' && node.folder.kind === 'dynamic' ? 'No notes match this folder.' : 'This folder is empty.' });

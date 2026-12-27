@@ -1,4 +1,5 @@
 import type { BaseResult, BookmarkFolder, NoteDescriptor, Rule } from '../types';
+import { ruleFolderPath } from './paths';
 import { sortNotes } from './sorting';
 
 export const RULE_FIELDS = { tag: 'Tag', folder: 'Vault folder', name: 'Note name', property: 'Property' };
@@ -24,7 +25,7 @@ function matchesRule(note: NoteDescriptor, rule: Rule): boolean {
 			});
 		}
 		case 'folder': {
-			const folder = rule.value.trim().replace(/^\/+|\/+$/g, '');
+			const folder = ruleFolderPath(rule.value);
 			const parent = note.path.includes('/') ? note.path.slice(0, note.path.lastIndexOf('/')) : '';
 			return rule.operator === 'contains'
 				? !folder || parent === folder || parent.startsWith(`${folder}/`)

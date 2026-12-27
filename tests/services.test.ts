@@ -103,7 +103,7 @@ void test('controller serializes saves, retries after errors, and cleans up regi
 	const fake = fakeApp();
 	const saved: unknown[] = [];
 	let fail = true;
-	const plugin = { registerInterval: () => {}, saveData: (data: unknown) => {
+	const plugin = { loadData: async () => saved.at(-1), registerInterval: () => {}, saveData: (data: unknown) => {
 		if (fail) { fail = false; return Promise.reject(new Error('Disk full')); }
 		saved.push(data); return Promise.resolve();
 	} } as unknown as AdvancedBookmarksPlugin;
@@ -112,11 +112,10 @@ void test('controller serializes saves, retries after errors, and cleans up regi
 	Object.defineProperty(globalThis, 'window', { configurable: true, value: { setInterval: () => 1 } });
 	try {
 		controller.load();
-		assert.equal(await controller.save(), false);
-		controller.data.settings.showCounts = false;
-		const first = controller.save();
-		controller.data.settings.showCounts = true;
-		const second = controller.save();
+		assert.equal(await controller.storage.update((data) => { data.settings.showCounts = false; }), false);
+		assert.equal(controller.data.settings.showCounts, true);
+		const first = controller.storage.update((data) => { data.settings.showCounts = false; });
+		const second = controller.storage.update((data) => { data.settings.showCounts = true; });
 		assert.equal(await first, true); assert.equal(await second, true);
 		assert.equal((saved[0] as ReturnType<typeof defaultData>).settings.showCounts, false);
 		assert.equal((saved[1] as ReturnType<typeof defaultData>).settings.showCounts, true);
@@ -128,7 +127,7 @@ void test('controller serializes saves, retries after errors, and cleans up regi
 void test('folder notes never overwrite existing content, unlink keeps files, and creation can use root', async () => {
 	const fake = fakeApp();
 	const data = defaultData();
-	const plugin = { saveData: () => Promise.resolve() } as unknown as AdvancedBookmarksPlugin;
+	const plugin = { loadData: async () => data, saveData: () => Promise.resolve() } as unknown as AdvancedBookmarksPlugin;
 	const controller = new BookmarkController(fake.asApp, data, plugin);
 	const notes = new FolderNotes(controller);
 	fake.files.set('Bookmark notes/Work.md', { path: 'Bookmark notes/Work.md', basename: 'Work', stat: { mtime: 0 } });

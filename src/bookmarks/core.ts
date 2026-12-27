@@ -1,6 +1,6 @@
 import { App, Component, Notice } from 'obsidian';
 import { record } from '../model/data';
-import { parseBookmarks } from './parse';
+import { findBookmark, parseBookmarks } from './parse';
 import type { CoreBookmark } from '../types';
 
 /** Private Bookmarks access; moves use core's own mutation/persistence method. */
@@ -51,9 +51,12 @@ export class CoreBookmarks extends Component {
 				}
 			}
 			const fingerprint = JSON.stringify(raw) + status;
-			if (!this.stopped && (fingerprint !== this.fingerprint || this.status !== status)) {
+			// A reload can replace native objects without changing the serialized content.
+			const replaced = (items: CoreBookmark[], entries: unknown): boolean => Array.isArray(entries) &&
+				items.some((item, i) => item.original !== entries[i] || replaced(item.items, item.original.items));
+			if (!this.stopped && (fingerprint !== this.fingerprint || this.status !== status || (instance && replaced(this.items, raw)))) {
 				this.fingerprint = fingerprint;
-				this.items = parseBookmarks(raw);
+				this.items = parseBookmarks(raw, instance && !status ? this.items : []);
 				this.status = status;
 				this.changed();
 			}
@@ -92,14 +95,12 @@ export class CoreBookmarks extends Component {
 
 	canMove(): boolean { return typeof this.instance()?.moveItem === 'function'; }
 
-	menuTarget(id: string): { plugin: Record<string, unknown>; bookmark: CoreBookmark } | null {
+	menuTarget(id: string, expected?: Record<string, unknown>): { plugin: Record<string, unknown>; bookmark: CoreBookmark } | null {
 		const plugin = this.instance();
 		if (!plugin || !Array.isArray(plugin.items)) return null;
-		const find = (items: CoreBookmark[]): CoreBookmark | undefined => {
-			for (const item of items) { if (item.id === id) return item; const child = find(item.items); if (child) return child; }
-			return undefined;
-		};
-		const bookmark = find(parseBookmarks(plugin.items));
+		const bookmark = findBookmark(parseBookmarks(plugin.items, this.items), id);
+		const original = expected ?? findBookmark(this.items, id)?.original;
+		if (original && bookmark?.original !== original) return null;
 		return bookmark ? { plugin, bookmark } : null;
 	}
 
@@ -150,13 +151,12 @@ export class CoreBookmarks extends Component {
 		if (!instance || typeof instance.moveItem !== 'function' || !Array.isArray(instance.items)) {
 			new Notice('Enable core bookmarks to reorder built-in bookmarks.'); return false;
 		}
-		const items = parseBookmarks(instance.items);
-		const find = (entries: CoreBookmark[], key: string): CoreBookmark | undefined => {
-			for (const item of entries) { if (item.id === key) return item; const nested = find(item.items, key); if (nested) return nested; }
-			return undefined;
-		};
-		const source = find(items, id), parent = parentId ? find(items, parentId) : undefined;
-		if (!source || (parentId && parent?.type !== 'group') || parent?.id === id || (parentId && find(source.items, parentId))) return false;
+		const items = parseBookmarks(instance.items, this.items);
+		for (const key of [id, parentId, beforeId]) {
+			if (key && findBookmark(items, key)?.original !== findBookmark(this.items, key)?.original) return false;
+		}
+		const source = findBookmark(items, id), parent = parentId ? findBookmark(items, parentId) : undefined;
+		if (!source || (parentId && parent?.type !== 'group') || parent?.id === id || (parentId && findBookmark(source.items, parentId))) return false;
 		const siblings = parent?.items ?? items;
 		const index = beforeId ? siblings.findIndex((item) => item.id === beforeId) : siblings.length;
 		if (index < 0) return false;

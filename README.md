@@ -25,7 +25,7 @@ The sidebar uses Obsidian's tree styling, with optional file icons and a search 
 
 ## Usage
 
-Open the sidebar from the bookmark-check ribbon icon or the **Advanced Bookmarks: Open bookmarks** command.
+Open the sidebar from the bookmark-check ribbon icon or the **Advanced Bookmarks: Open sidebar** command.
 
 Select **New dynamic folder**, choose a parent, and set up **Rules** or a **Base view**. Choose how to sort the notes, then save.
 
@@ -39,8 +39,10 @@ Change file icon visibility and the folder note location in **Settings → Advan
 
 Enable **Bookmarks** in **Settings → Core plugins** to use native bookmark actions. With it disabled, saved bookmarks are read-only. Custom folders and folder note links appear only in Advanced Bookmarks. Core bookmarks stay synchronized and can move between core groups, but cannot move into custom folders.
 
-Dynamic folders show Markdown notes only. Dragging a result changes its order without moving the vault file.
+File bookmarks show the note name and any heading or block reference unless you set a custom title. Hover over a file bookmark to see its full target.
+
+Dynamic folders show Markdown notes only. Dragging a result changes its order without moving the vault file. Manual sorting remembers the order in which matches appear in the sidebar. New matches appear at the end, sorted by title when several arrive together.
 
 Base views need **Bases** enabled and native query support. Missing or unsupported views show a status message. The view's limit applies before parent filtering. If you rename a view, select it again in the folder editor.
 
-Bookmarks and Base integration use private Obsidian APIs, so Obsidian updates may require plugin changes. Testing in installed desktop and mobile Obsidian, including touch dragging, is still pending.
+Bookmarks and Base integration use private Obsidian APIs, so Obsidian updates may require plugin changes. Mobile testing, including touch dragging, is still pending.

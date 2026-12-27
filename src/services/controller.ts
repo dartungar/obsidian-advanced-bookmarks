@@ -1,10 +1,11 @@
 import { App, Component, Notice, TAbstractFile } from 'obsidian';
 import type AdvancedBookmarksPlugin from '../main';
 import type { BookmarkData, BookmarkFolder, FolderChoice } from '../types';
-import { descendantIds, updateNotePaths } from '../model/data';
+import { descendantIds } from '../model/data';
 import { coreGroups } from '../bookmarks/parse';
 import { CoreBookmarks } from '../bookmarks/core';
 import { NoteIndex } from './notes';
+import { BookmarkStorage } from './storage';
 import { BaseSources } from '../bases/sources';
 
 export class BookmarkController extends Component {
@@ -13,10 +14,12 @@ export class BookmarkController extends Component {
 	readonly bases: BaseSources;
 	private listeners = new Set<() => void>();
 	private timer: number | null = null;
-	private pendingSave: Promise<void> = Promise.resolve();
+	readonly storage: BookmarkStorage;
+	private renameListeners = new Set<(oldPath: string, path: string) => void>();
 
 	constructor(readonly app: App, readonly data: BookmarkData, private plugin: AdvancedBookmarksPlugin) {
 		super();
+		this.storage = new BookmarkStorage(plugin, data, () => this.emit());
 		this.core = this.addChild(new CoreBookmarks(app, () => this.emit()));
 		this.notes = new NoteIndex(app);
 		this.bases = this.addChild(new BaseSources(app, () => this.emit()));
@@ -30,7 +33,9 @@ export class BookmarkController extends Component {
 		this.registerEvent(this.app.vault.on('modify', update));
 		this.registerEvent(this.app.vault.on('delete', update));
 		this.registerEvent(this.app.vault.on('rename', (file: TAbstractFile, oldPath: string) => {
-			if (updateNotePaths(this.data, oldPath, file.path)) void this.save();
+			const path = file.path;
+			for (const listener of this.renameListeners) listener(oldPath, path);
+			this.storage.rename(oldPath, path);
 			update();
 		}));
 		// Core Bookmarks exposes no public change event. Poll only while a view is open.
@@ -41,7 +46,7 @@ export class BookmarkController extends Component {
 
 	onunload(): void {
 		if (this.timer !== null) window.clearTimeout(this.timer);
-		this.listeners.clear();
+		this.listeners.clear(); this.renameListeners.clear();
 	}
 
 	subscribe(callback: () => void): () => void {
@@ -56,36 +61,44 @@ export class BookmarkController extends Component {
 		this.timer = window.setTimeout(() => { this.timer = null; this.emit(); }, 250);
 	}
 
-	async save(): Promise<boolean> {
-		const snapshot: BookmarkData = JSON.parse(JSON.stringify(this.data)) as BookmarkData;
-		const write = this.pendingSave.then(() => this.plugin.saveData(snapshot));
-		// Keep writes ordered; a failed write must not poison subsequent saves.
-		this.pendingSave = write.catch(() => {});
-		try { await write; this.emit(); return true; }
-		catch { new Notice('Could not save bookmark settings. Check vault storage and try again.'); return false; }
+	onRename(callback: (oldPath: string, path: string) => void): () => void {
+		this.renameListeners.add(callback);
+		return () => { this.renameListeners.delete(callback); };
 	}
 
-	async saveFolder(folder: BookmarkFolder): Promise<boolean> {
-		const descendants = descendantIds(this.data.folders, folder.id);
-		if (folder.parentId && (descendants.has(folder.parentId) || !this.choices().some((choice) => choice.id === folder.parentId))) {
-			new Notice('Select an existing parent outside this folder.'); return false;
-		}
-		const existing = this.data.folders.findIndex((item) => item.id === folder.id);
-		if (existing < 0) this.data.folders.push(folder);
-		else this.data.folders[existing] = folder;
-		return this.save();
+	saveFolder(folder: BookmarkFolder, original?: BookmarkFolder): Promise<boolean> {
+		const draft = structuredClone(folder);
+		const expected = original && structuredClone(original);
+		return this.storage.update((data) => {
+			const existing = data.folders.findIndex((item) => item.id === draft.id);
+			const current = data.folders[existing];
+			// Ordering can change in the background as new matches arrive.
+			if (expected && (!current || JSON.stringify({ ...expected, manualOrder: undefined }) !==
+				JSON.stringify({ ...current, manualOrder: undefined }))) {
+				new Notice('This folder changed elsewhere. Reopen it before saving.'); return false;
+			}
+			const parent = draft.parentId;
+			if (parent && (descendantIds(data.folders, draft.id).has(parent) ||
+				!data.folders.some((item) => item.id === parent) && !coreGroups(this.core.items).some((item) => item.id === parent))) {
+				new Notice('Select an existing parent outside this folder.'); return false;
+			}
+			if (!current) data.folders.push(draft);
+			else data.folders[existing] = { ...draft, manualOrder: current.manualOrder };
+			return true;
+		});
 	}
 
 	async deleteFolder(id: string): Promise<void> {
-		const ids = descendantIds(this.data.folders, id);
-		this.data.folders = this.data.folders.filter((folder) => !ids.has(folder.id));
-		for (const child of ids) delete this.data.folderNotes[child];
-		for (const [parent, order] of Object.entries(this.data.itemOrder)) {
-			if (ids.has(parent)) delete this.data.itemOrder[parent];
-			else this.data.itemOrder[parent] = order.filter((child) => !ids.has(child));
-		}
-		this.data.collapsed = this.data.collapsed.filter((child) => !ids.has(child));
-		await this.save();
+		await this.storage.update((data) => {
+			const ids = descendantIds(data.folders, id);
+			data.folders = data.folders.filter((folder) => !ids.has(folder.id));
+			for (const child of ids) delete data.folderNotes[child];
+			for (const [parent, order] of Object.entries(data.itemOrder)) {
+				if (ids.has(parent)) delete data.itemOrder[parent];
+				else data.itemOrder[parent] = order.filter((child) => !ids.has(child));
+			}
+			data.collapsed = data.collapsed.filter((child) => !ids.has(child));
+		});
 	}
 
 	choices(exclude?: string): FolderChoice[] {

@@ -10,7 +10,7 @@ import { AdvancedBookmarksSettingTab } from '../src/settings';
 function fixture() {
 	const app = {} as App;
 	const snapshots: BookmarkData[] = [];
-	const plugin = { saveData: (data: BookmarkData) => { snapshots.push(data); return Promise.resolve(); } };
+	const plugin = { loadData: async () => snapshots.at(-1) ?? data, saveData: (data: BookmarkData) => { snapshots.push(data); return Promise.resolve(); } };
 	const data = defaultData();
 	data.folderNotes['core:group:1'] = 'Overview.md';
 	data.collapsed = ['core:group:1'];

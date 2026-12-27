@@ -8,14 +8,12 @@ export class FolderNotes {
 
 	link(id: string): void {
 		new NotePicker(this.controller.app, (file) => {
-			this.controller.data.folderNotes[id] = file.path;
-			void this.controller.save();
+			void this.controller.storage.update((data) => { data.folderNotes[id] = file.path; });
 		}).open();
 	}
 
 	async unlink(id: string): Promise<void> {
-		delete this.controller.data.folderNotes[id];
-		await this.controller.save();
+		await this.controller.storage.update((data) => { delete data.folderNotes[id]; });
 	}
 
 	async open(id: string, newTab = false): Promise<void> {
@@ -48,8 +46,9 @@ export class FolderNotes {
 			while (vault.getAbstractFileByPath(path)) path = `${prefix}${basename} ${suffix++}.md`;
 			const heading = name.replace(/[\r\n]/g, ' ');
 			const file: TFile = await vault.create(path, `# ${heading}\n\n`);
-			this.controller.data.folderNotes[id] = file.path;
-			await this.controller.save();
+			if (!await this.controller.storage.update((data) => { data.folderNotes[id] = file.path; })) {
+				new Notice(`Created ${file.path}. Link it from the folder menu to retry.`); return;
+			}
 			await this.open(id);
 		} catch { new Notice('Could not create the folder note. Check the folder path and vault storage.'); }
 	}

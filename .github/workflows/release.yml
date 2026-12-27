@@ -21,9 +21,21 @@ jobs:
                   node-version: 24
                   cache: 'npm'
 
+            - name: Verify release version
+              run: |
+                  node <<'JS'
+                  const { version, minAppVersion } = require('./manifest.json');
+                  const lock = require('./package-lock.json');
+                  if ([process.env.GITHUB_REF_NAME, require('./package.json').version, lock.version, lock.packages[''].version]
+                      .some(value => value !== version) || require('./versions.json')[version] !== minAppVersion) {
+                      throw new Error('The release tag, manifest, package versions, and compatibility map must agree.');
+                  }
+                  JS
+
             - name: Build plugin
               run: |
                   npm ci
+                  npm test
                   npm run build
 
             - name: Check for optional styles

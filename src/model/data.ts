@@ -1,4 +1,5 @@
 import type { BookmarkData, BookmarkFolder, Rule } from '../types';
+import { ruleFolderPath, vaultDirectory } from './paths';
 import { SORT_FIELDS } from './sorting';
 
 export function record(value: unknown): Record<string, unknown> | null {
@@ -82,28 +83,41 @@ export function descendantIds(folders: BookmarkFolder[], id: string): Set<string
 	return ids;
 }
 
+function renamedPath(path: string, oldPath: string, newPath: string): string {
+	return path === oldPath || path.startsWith(`${oldPath}/`) ? newPath + path.slice(oldPath.length) : path;
+}
+
+export function updateFolderPaths(folder: BookmarkFolder, oldPath: string, newPath: string): boolean {
+	let changed = false;
+	if (folder.manualOrder) folder.manualOrder = folder.manualOrder.map((path) => {
+		const next = renamedPath(path, oldPath, newPath);
+		if (next !== path) changed = true;
+		return next;
+	});
+	if (folder.base) {
+		const next = renamedPath(folder.base.path, oldPath, newPath);
+		if (next !== folder.base.path) { folder.base.path = next; changed = true; }
+	}
+	for (const rule of folder.rules) {
+		if (rule.field !== 'folder') continue;
+		const path = ruleFolderPath(rule.value);
+		const next = renamedPath(path, oldPath, newPath);
+		if (next !== path) { rule.value = next; changed = true; }
+	}
+	return changed;
+}
+
 export function updateNotePaths(data: BookmarkData, oldPath: string, newPath: string): boolean {
 	let changed = false;
-	for (const [id, path] of Object.entries(data.folderNotes)) if (path === oldPath || path.startsWith(`${oldPath}/`)) {
-		data.folderNotes[id] = newPath + path.slice(oldPath.length);
-		changed = true;
+	const directory = vaultDirectory(data.settings.folderNoteDirectory);
+	if (directory) {
+		const next = renamedPath(directory, oldPath, newPath);
+		if (next !== directory) { data.settings.folderNoteDirectory = next; changed = true; }
 	}
-	for (const folder of data.folders) {
-		folder.manualOrder = folder.manualOrder?.map((path) => {
-			if (path !== oldPath && !path.startsWith(`${oldPath}/`)) return path;
-			changed = true; return newPath + path.slice(oldPath.length);
-		});
-		if (folder.base && (folder.base.path === oldPath || folder.base.path.startsWith(`${oldPath}/`))) {
-			folder.base.path = newPath + folder.base.path.slice(oldPath.length);
-			changed = true;
-		}
-		for (const rule of folder.rules) {
-			const path = rule.value.replace(/^\/+|\/+$/g, '');
-			if (rule.field === 'folder' && (path === oldPath || path.startsWith(`${oldPath}/`))) {
-				rule.value = newPath + path.slice(oldPath.length);
-				changed = true;
-			}
-		}
+	for (const [id, path] of Object.entries(data.folderNotes)) {
+		const next = renamedPath(path, oldPath, newPath);
+		if (next !== path) { data.folderNotes[id] = next; changed = true; }
 	}
+	for (const folder of data.folders) if (updateFolderPaths(folder, oldPath, newPath)) changed = true;
 	return changed;
 }

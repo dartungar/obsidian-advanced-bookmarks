@@ -7,3 +7,4 @@ import './current-tab.test';
 import './bookmark-menu.test';
 import './tree-menu.test';
 import './settings.test';
+import './storage.test';

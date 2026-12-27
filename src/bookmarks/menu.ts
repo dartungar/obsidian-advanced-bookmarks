@@ -48,8 +48,8 @@ export class CoreBookmarkMenus extends Component {
 		return view.plugin === plugin && typeof view.getItemDom === 'function' ? view : null;
 	}
 
-	show(id: string, row: HTMLElement, leaf: WorkspaceLeaf, event: MouseEvent, extend?: (menu: Menu) => void): boolean {
-		const target = this.core.menuTarget(id);
+	show(id: string, row: HTMLElement, leaf: WorkspaceLeaf, event: MouseEvent, extend?: (menu: Menu) => void, expected?: Record<string, unknown>): boolean {
+		const target = this.core.menuTarget(id, expected);
 		if (!target) return false;
 		let subscription: ReturnType<Events['on']> | undefined;
 		try {

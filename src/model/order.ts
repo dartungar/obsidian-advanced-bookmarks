@@ -64,3 +64,21 @@ export function mergeManualOrder(saved: string[], paths: string[]): string[] {
 	let index = 0;
 	return order.map((path) => visible.has(path) ? paths[index++]! : path);
 }
+
+/** Remember the first observed order, including matches beyond the visible page. */
+export function newManualPaths(tree: TreeNode[]): Map<string, string[]> {
+	const additions = new Map<string, string[]>();
+	function visit(nodes: TreeNode[]) {
+		for (const node of nodes) {
+			if (!isContainer(node)) continue;
+			if (node.type === 'folder' && node.folder.sort === 'manual') {
+				const known = new Set(node.folder.manualOrder);
+				const paths = node.children.flatMap((child) => child.type === 'note' && !known.has(child.path) ? [child.path] : []);
+				if (paths.length) additions.set(node.id, paths);
+			}
+			visit(node.children);
+		}
+	}
+	visit(tree);
+	return additions;
+}

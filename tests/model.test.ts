@@ -158,3 +158,28 @@ void test('folder note paths stay inside the vault and names cannot introduce su
 	assert.equal(noteBasename('..'), 'Bookmark folder');
 	assert.equal(noteBasename('Title\nOther'), 'Title-Other');
 });
+
+void test('file labels use the basename and subpath, keep custom titles and search the complete target', () => {
+	const entries = parseBookmarks([
+		{ type: 'file', path: 'Work/My.plan.md' },
+		{ type: 'file', path: 'Work/My.plan.md', subpath: '#Today' },
+		{ type: 'file', path: 'Work/My.plan.md', subpath: '#^todo', title: 'Tasks' },
+		{ type: 'file', path: 'Media/Figure.png' },
+	]);
+	assert.deepEqual(entries.map((entry) => entry.title), ['My.plan', 'My.plan#Today', 'Tasks', 'Figure.png']);
+	const tree = buildTree(entries, [], [], {});
+	assert.deepEqual(filterTree(tree, 'work/my.plan.md#^todo').map((node) => node.name), ['Tasks']);
+	assert.deepEqual(filterTree(tree, '#today').map((node) => node.name), ['My.plan#Today']);
+	assert.equal(filterTree(tree, '   '), tree);
+});
+
+void test('rename keeps directory and rule paths aligned with matching semantics', () => {
+	const data = defaultData();
+	data.settings.folderNoteDirectory = 'Work/Notes';
+	data.folders = [folder([rule('folder', ' /Work/ '), rule('folder', 'Work-old')])];
+	assert.equal(updateNotePaths(data, 'Work', 'Jobs'), true);
+	assert.equal(data.settings.folderNoteDirectory, 'Jobs/Notes');
+	assert.deepEqual(data.folders[0]?.rules.map((entry) => entry.value), ['Jobs', 'Work-old']);
+	assert.equal(updateNotePaths(data, 'Jobs/Notes', 'Overview'), true);
+	assert.equal(data.settings.folderNoteDirectory, 'Overview');
+});

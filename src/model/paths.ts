@@ -11,3 +11,7 @@ export function noteBasename(name: string): string {
 	const printable = [...name].map((char) => char.charCodeAt(0) < 32 ? '-' : char).join('');
 	return printable.replace(/[\\/:*?"<>|#[\]^]/g, '-').replace(/^\.+|\.+$/g, '').trim() || 'Bookmark folder';
 }
+
+export function ruleFolderPath(input: string): string {
+	return input.trim().replace(/^\/+|\/+$/g, '');
+}

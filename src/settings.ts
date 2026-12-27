@@ -45,13 +45,11 @@ export class AdvancedBookmarksSettingTab extends PluginSettingTab {
 	async setControlValue(key: string, value: unknown): Promise<void> {
 		const controller = this.plugin.controller;
 		if ((key === 'showFileIcons' || key === 'showCounts') && typeof value === 'boolean') {
-			controller.data.settings[key] = value;
+			await controller.storage.update((data) => { data.settings[key] = value; });
 		} else if (key === 'folderNoteDirectory' && typeof value === 'string') {
 			const path = vaultDirectory(value);
 			if (path === null) return;
-			controller.data.settings.folderNoteDirectory = path;
-		} else return;
-		// Save the complete plugin data and notify open sidebars of the change.
-		await controller.save();
+			await controller.storage.update((data) => { data.settings.folderNoteDirectory = path; });
+		}
 	}
 }

@@ -46,7 +46,7 @@ export function filterTree(nodes: TreeNode[], query: string): TreeNode[] {
 	const value = query.trim().toLocaleLowerCase();
 	if (!value) return nodes;
 	return nodes.flatMap((node): TreeNode[] => {
-		const path = node.type === 'note' ? node.path : node.type === 'core' ? node.bookmark.path : '';
+		const path = node.type === 'note' ? node.path : node.type === 'core' ? node.bookmark.path + node.bookmark.subpath : '';
 		if (`${node.name} ${path}`.toLocaleLowerCase().includes(value)) return [node];
 		const children = filterTree(node.children, value);
 		return children.length ? [{ ...node, children }] : [];

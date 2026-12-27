@@ -158,3 +158,23 @@ void test('a failed native constructor cleans up only its detached container', (
 	assert.equal(source.liveContainer.removed, false);
 	assert.equal(source.handlers.size, 0);
 });
+
+void test('duplicate timestamps in separate groups keep exact native menu targets through moves', async () => {
+	const source = fixture();
+	const other = { ...source.file, path: 'Other.md' };
+	source.plugin.items.push({ ...source.group, ctime: 3, items: [other] });
+	await source.core.refresh();
+	const first = source.core.items[0]!.items[0]!, second = source.core.items[1]!.items[0]!;
+	assert.notEqual(first.id, second.id);
+	source.plugin.items.reverse();
+	await source.core.refresh();
+	assert.equal(source.core.items[0]!.items[0]!.id, second.id);
+	assert.ok(source.show(second.id));
+	Menu.shown.at(-1)!.items.find((item) => item.title === 'Remove')!.callback!();
+	assert.equal(source.removed[0], other);
+	source.plugin.items[0]!.items = [{ ...other }];
+	assert.equal(source.show(second.id), false);
+	await source.core.refresh();
+	assert.equal(source.core.menuTarget(second.id, other), null);
+	assert.equal(source.core.menuTarget(first.id)?.bookmark.original, source.file);
+});

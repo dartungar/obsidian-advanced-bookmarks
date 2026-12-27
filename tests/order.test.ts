@@ -9,7 +9,7 @@ import { buildTree } from '../src/model/tree';
 import { sortNotes } from '../src/model/sorting';
 import { parseBookmarks } from '../src/bookmarks/parse';
 import { BookmarkController } from '../src/services/controller';
-import { moveTreeItem } from '../src/services/reordering';
+import { moveTreeItem, rememberManualPaths } from '../src/services/reordering';
 
 const group: BookmarkFolder = { id: 'custom:group', kind: 'group', name: 'Group', parentId: null, match: 'all', rules: [], sort: 'name' };
 const dynamic: BookmarkFolder = { ...group, id: 'custom:dynamic', kind: 'dynamic', name: 'Dynamic', sort: 'manual',
@@ -105,7 +105,7 @@ function controllerFixture() {
 		vault: { getMarkdownFiles: () => notes.map((note) => ({ path: note.path, basename: note.name, stat: { mtime: 1, ctime: 1 } })) },
 		metadataCache: { getFileCache: () => ({ tags: [{ tag: '#work' }] }) } } as unknown as App;
 	const data = defaultData(); data.folders = [{ ...group }, { ...dynamic, manualOrder: ['Hidden.md'] }];
-	const plugin = { saveData: async (value: unknown) => { saved.push(value); } } as unknown as AdvancedBookmarksPlugin;
+	const plugin = { loadData: async () => saved.at(-1) ?? data, saveData: async (value: unknown) => { saved.push(value); } } as unknown as AdvancedBookmarksPlugin;
 	const controller = new BookmarkController(app, data, plugin);
 	return { controller, instance, raw, calls, saved };
 }
@@ -146,4 +146,34 @@ void test('unsupported native mutation never writes fallback bookmark data', asy
 	assert.equal(controller.core.canMove(), false);
 	assert.equal(await moveTreeItem(controller, 'core:file:1', 'core:file:2', 'after'), false);
 	assert.equal(saved.length, 0); assert.deepEqual(controller.data.itemOrder, {});
+});
+
+void test('manual folders append new matches before and after dragging and across reloads', async () => {
+	const { controller, saved } = controllerFixture();
+	const render = (entries: NoteDescriptor[]) => buildTree([], controller.data.folders, entries, {});
+	const start = notes.slice(1);
+	await rememberManualPaths(controller, render(start));
+	await rememberManualPaths(controller, render(notes));
+	assert.deepEqual(controller.data.folders[1]?.manualOrder, ['Hidden.md', 'B.md', 'C.md', 'A.md']);
+	assert.ok(await moveTreeItem(controller, dynamic.id + ':C.md', dynamic.id + ':B.md', 'before'));
+	const all = [...notes, { ...notes[0]!, name: '0', path: '0.md' }];
+	await rememberManualPaths(controller, render(all));
+	assert.deepEqual(loadBookmarkData(saved.at(-1)).folders[1]?.manualOrder, ['Hidden.md', 'C.md', 'B.md', 'A.md', '0.md']);
+	const writes = saved.length;
+	await rememberManualPaths(controller, render(all));
+	assert.equal(saved.length, writes);
+});
+
+void test('moves use live objects with duplicate timestamps and reject replaced targets', async () => {
+	const { controller, raw, calls } = controllerFixture();
+	const duplicate = { ...raw[0], path: 'Other.md' };
+	raw[2]!.items = [duplicate];
+	await controller.core.refresh();
+	const id = controller.core.items[2]!.items[0]!.id;
+	assert.notEqual(id, controller.core.items[0]!.id);
+	assert.ok(await controller.core.move(id, null, 'core:file:2'));
+	assert.equal(calls[0]!.item, duplicate);
+	raw[1] = { ...duplicate };
+	assert.equal(await controller.core.move(id, 'core:group:3', null), false);
+	assert.equal(calls.length, 1);
 });

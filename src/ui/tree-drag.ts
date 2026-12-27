@@ -6,11 +6,12 @@ import type { TreeNode } from '../model/tree';
 
 export class TreeDrag {
 	private sourceId: string | null = null;
+	private dragItems: BookmarkController['core']['items'] | null = null;
 	private marker: HTMLElement | null = null;
 	private busy = false;
 	constructor(private controller: BookmarkController, private tree: () => TreeNode[], private filtered: () => boolean, private render: () => void) {}
 	get active(): boolean { return this.sourceId !== null; }
-	end(): void { this.sourceId = null; this.clearMarker(); this.render(); }
+	end(): void { this.sourceId = null; this.dragItems = null; this.clearMarker(); this.render(); }
 
 	private allowed(node: TreeNode, parent: TreeNode | null): boolean {
 		return !this.filtered() && !this.busy && isDraggable(node, parent) && (node.type !== 'core' || this.controller.core.canMove());
@@ -20,6 +21,7 @@ export class TreeDrag {
 		row.draggable = this.allowed(node, parent);
 		scope.registerDomEvent(row, 'dragstart', (event) => {
 			if (!this.allowed(node, parent) || (event.target as HTMLElement).closest('.ab-icon-button, button, input, select')) { event.preventDefault(); return; }
+			this.dragItems = this.controller.core.items;
 			this.sourceId = node.id; row.addClass('is-being-dragged');
 			if (event.dataTransfer) {
 				event.dataTransfer.effectAllowed = 'move';
@@ -32,7 +34,7 @@ export class TreeDrag {
 			if (!this.sourceId) return;
 			this.clearMarker();
 			const position = this.position(event, row, node);
-			if (!planMove(this.tree(), this.sourceId, node.id, position)) {
+			if (this.dragItems !== this.controller.core.items || !planMove(this.tree(), this.sourceId, node.id, position)) {
 				if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'; return;
 			}
 			event.preventDefault(); event.stopPropagation();
@@ -43,8 +45,8 @@ export class TreeDrag {
 		scope.registerDomEvent(row, 'drop', (event) => {
 			const id = this.sourceId; if (!id) return;
 			const position = this.position(event, row, node);
-			if (!planMove(this.tree(), id, node.id, position)) return;
-			event.preventDefault(); event.stopPropagation(); this.sourceId = null; this.clearMarker();
+			if (this.dragItems !== this.controller.core.items || !planMove(this.tree(), id, node.id, position)) return;
+			event.preventDefault(); event.stopPropagation(); this.sourceId = null; this.dragItems = null; this.clearMarker();
 			void this.move(id, node.id, position);
 		});
 	}

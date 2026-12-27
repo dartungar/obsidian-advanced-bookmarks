@@ -14,13 +14,13 @@ export class TreeMenu extends Component {
 		event.preventDefault(); event.stopPropagation();
 		const folder = node.type === 'folder' || (node.type === 'core' && node.bookmark.type === 'group');
 		if (node.type === 'core' && this.native.show(node.id, row, this.leaf, event, folder
-			? (menu) => { menu.addSeparator(); addFolderMenu(menu, this.controller, node); } : undefined)) return;
+			? (menu) => { menu.addSeparator(); addFolderMenu(menu, this.controller, node); } : undefined, node.bookmark.original)) return;
 		const menu = new Menu();
 		if (node.type === 'note') this.noteActions(menu, node.path);
 		else if (node.type === 'core') {
 			if (!['group', 'folder'].includes(node.bookmark.type)) menu.addItem((item) => item.setTitle('Open in new tab').setIcon('file-plus')
 				.onClick(() => this.controller.core.open(node.bookmark, true)));
-			const message = this.controller.core.menuTarget(node.id) ? 'Native bookmark actions are unavailable' : 'Enable core bookmarks for bookmark actions';
+			const message = this.controller.core.menuTarget(node.id, node.bookmark.original) ? 'Native bookmark actions are unavailable' : 'Enable core bookmarks for bookmark actions';
 			menu.addItem((item) => item.setTitle(message).setDisabled(true));
 		}
 		if (folder) addFolderMenu(menu, this.controller, node);

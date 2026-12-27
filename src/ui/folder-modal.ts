@@ -2,12 +2,15 @@ import { ButtonComponent, Modal, Setting } from 'obsidian';
 import type { BookmarkController } from '../services/controller';
 import type { BookmarkFolder, Rule } from '../types';
 import { selectNotes, ruleError, RULE_FIELDS, RULE_OPERATORS } from '../model/rules';
+import { updateFolderPaths } from '../model/data';
 import { noteTitle } from '../model/sorting';
 import { BaseSourceControls } from './base-source-controls';
 import { renderSortControls } from './sort-controls';
 
 export class FolderModal extends Modal {
 	private draft: BookmarkFolder;
+	private original?: BookmarkFolder;
+	private stopRenames?: () => void;
 	private preview!: HTMLElement;
 	private rulesEl!: HTMLElement;
 	private sourceEl!: HTMLElement;
@@ -16,7 +19,8 @@ export class FolderModal extends Modal {
 
 	constructor(private controller: BookmarkController, folder?: BookmarkFolder, parentId: string | null = null, kind: BookmarkFolder['kind'] = 'dynamic') {
 		super(controller.app);
-		this.draft = folder ? JSON.parse(JSON.stringify(folder)) as BookmarkFolder : {
+		this.original = folder && structuredClone(folder);
+		this.draft = folder ? structuredClone(folder) : {
 			id: `custom:${Date.now()}:${Math.random().toString(36).slice(2)}`, name: '', kind, parentId,
 			match: 'all', rules: [{ field: 'tag', operator: 'is', value: '', property: '', negate: false }], source: 'rules', sort: 'title', sortDirection: 'asc',
 		};
@@ -47,6 +51,12 @@ export class FolderModal extends Modal {
 			this.sourceEl = contentEl.createDiv();
 			this.renderSource();
 			this.preview = contentEl.createDiv({ cls: 'ab-preview', attr: { role: 'status' } });
+			this.stopRenames = this.controller.onRename((oldPath, path) => {
+				if (this.original) updateFolderPaths(this.original, oldPath, path);
+				if (updateFolderPaths(this.draft, oldPath, path)) {
+					this.renderSource(); this.updatePreview();
+				}
+			});
 			this.unsubscribe = this.controller.subscribe(() => this.updatePreview());
 			this.updatePreview();
 		}
@@ -60,7 +70,7 @@ export class FolderModal extends Modal {
 				if (error) { this.preview.setText(error); return; }
 				button.setDisabled(true);
 				this.draft.name = this.draft.name.trim();
-				if (await this.controller.saveFolder(this.draft)) this.close();
+				if (await this.controller.saveFolder(this.draft, this.original)) this.close();
 				else button.setDisabled(false);
 			});
 	}
@@ -140,5 +150,5 @@ export class FolderModal extends Modal {
 		this.preview.setText(`${notes.length} matching notes${notes.length ? ` · ${notes.slice(0, 3).map(noteTitle).join(', ')}${notes.length > 3 ? ', …' : ''}` : ''}`);
 	}
 
-	onClose(): void { this.sourceControls?.cancel(); this.unsubscribe?.(); this.unsubscribe = null; this.contentEl.empty(); }
+	onClose(): void { this.stopRenames?.(); this.sourceControls?.cancel(); this.unsubscribe?.(); this.unsubscribe = null; this.contentEl.empty(); }
 }
